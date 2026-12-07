@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>AI你画我猜</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.14.0/dist/tf.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: system-ui, sans-serif;
+    }
+    body {
+      max-width: 700px;
+      margin: 24px auto;
+      padding: 0 16px;
+    }
+    #canvas {
+      border: 2px solid #333;
+      background: #ffffff;
+      width: 100%;
+      height: 360px;
+      cursor: crosshair;
+    }
+    button {
+      padding: 9px 16px;
+      margin: 5px;
+      font-size: 16px;
+    }
+    .info {
+      margin: 12px 0;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <h2>AI 你画我猜</h2>
+  <div class="info">
+    <p>本轮题目：<span id="target"></span></p>
+    <p>得分：<span id="score">0</span></p>
+    <p>AI识别结果：<span id="result"></span></p>
+  </div>
+  <canvas id="canvas"></canvas>
+  <br>
+  <button onclick="clearCanvas()">清空画布</button>
+  <button onclick="predict()">AI识别</button>
+  <button onclick="nextQuestion()">下一题</button>
+
+  <script>
+    // 【重点】和你英荔训练顺序保持一致！
+    const labels = ["苹果", "太阳", "房子", "小花", "星星"];
+    let targetLabel = "";
+    let score = 0;
+    let model = null;
+
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    let drawing = false;
+
+    // 画布自适应
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+    }
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    // 鼠标画画
+    canvas.onmousedown = (e) => {
+      drawing = true;
+      ctx.beginPath();
+      ctx.moveTo(e.offsetX, e.offsetY);
+    };
+    canvas.onmousemove = (e) => {
+      if (drawing) {
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.lineWidth = 9;
+        ctx.strokeStyle = "#000000";
+        ctx.stroke();
+      }
+    };
+    canvas.onmouseup = () => drawing = false;
+    canvas.onmouseleave = () => drawing = false;
+
+    function clearCanvas() {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // 加载本地模型
+    async function loadModel() {
+      try {
+        // 同文件夹下的模型
+        model = await tf.loadLayersModel("model.json");
+        console.log("✅ 模型加载成功");
+        nextQuestion();
+      } catch (err) {
+        document.getElementById("result").innerText = "❌ 模型加载失败，检查model.json路径";
+        console.error(err);
+      }
+    }
+
+    // 画布图片预处理
+    function getImageTensor() {
+      return tf.tidy(() => {
+        const img = tf.browser.fromPixels(canvas);
+        const resized = tf.image.resizeBilinear(img, [224, 224]);
+        const normalized = resized.toFloat().div(tf.scalar(255));
+        return normalized.expandDims(0);
+      })
+    }
+
+    // 识别 + 判断对错
+    async function predict() {
+      if (!model) {
+        alert("模型还没加载完成，请稍等");
+        return;
+      }
+      const tensor = getImageTensor();
+      const preds = await model.predict(tensor).data();
+      tensor.dispose();
+
+      const maxIndex = preds.indexOf(Math.max(...preds));
+      const guess = labels[maxIndex];
+      document.getElementById("result").innerText = guess;
+
+      if (guess === targetLabel) {
+        score++;
+        document.getElementById("score").innerText = score;
+        alert("🎉 答对啦！");
+        nextQuestion();
+      } else {
+        alert(`AI猜是：${guess}，不对，再画一画`);
+      }
+    }
+
+    // 随机出题
+    function nextQuestion() {
+      targetLabel = labels[Math.floor(Math.random() * labels.length)];
+      document.getElementById("target").innerText = targetLabel;
+      document.getElementById("result").innerText = "";
+      clearCanvas();
+    }
+
+    loadModel();
+  </script>
+</body>
+</html>
